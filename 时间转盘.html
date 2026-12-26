@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>时间转盘</title>
+<style>
+:root{--bg:#f4f6fb;--ink:#1b2140;--muted:#5d647f;--rim:#1b2140;--accent:#e5383b;--btn:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#12152a;--ink:#eef0fb;--muted:#a3a9c6;--rim:#3a4170;--accent:#ff5a5f;--btn:#fff}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#12152a;--ink:#eef0fb;--muted:#a3a9c6;--rim:#3a4170;--accent:#ff5a5f;--btn:#fff}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:20px 16px}
+h1{font-size:1.6rem;letter-spacing:.08em}
+.stage{position:relative;width:min(92vw,68vh,460px);aspect-ratio:1}
+svg{display:block;width:100%;height:100%;cursor:pointer}
+.pointer{position:absolute;left:50%;top:-6px;transform:translateX(-50%);width:0;height:0;border-left:17px solid transparent;border-right:17px solid transparent;border-top:38px solid var(--accent);filter:drop-shadow(0 3px 3px rgba(0,0,0,.35));pointer-events:none}
+button{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:23%;aspect-ratio:1;border-radius:50%;border:5px solid #1b2140;background:var(--btn);color:#1b2140;font-family:inherit;font-weight:700;font-size:clamp(1.1rem,4.5vw,1.5rem);cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+button:disabled{cursor:default;color:#8a8fa8}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+#result{min-height:3.6rem;font-size:2.4rem;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
+#result.wait{font-size:1.1rem;font-weight:400;color:var(--muted)}
+#result.lucky{color:#d98e00;animation:pop .6s ease-out}
+@keyframes pop{0%{transform:scale(.6)}60%{transform:scale(1.18)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){#result.lucky{animation:none}}
+</style>
+</head>
+<body>
+<h1>时间转盘</h1>
+<div class="stage">
+  <svg id="svg" viewBox="-200 -200 400 400" role="img" aria-label="12格时间转盘"><g id="wheel"></g></svg>
+  <div class="pointer"></div>
+  <button id="spin" type="button">开始</button>
+</div>
+<div id="result" class="wait" aria-live="polite">点击转盘开始</div>
+<script>
+const LUCKY_CHANCE = 0.03;   // 6分钟的出现概率，想调大调小改这里
+const DURATION = 5000;       // 旋转时长（毫秒）
+const SLICES = [1,2,3,4,5,6,1,2,3,4,5,6];
+const COLORS = {1:'#2f6fde',2:'#0f9d7a',3:'#e8663d',4:'#8a4fd0',5:'#d6437a',6:'#ffc21a'};
+const NS = 'http://www.w3.org/2000/svg';
+const wheel = document.getElementById('wheel');
+function el(name, attrs, text){
+  const n = document.createElementNS(NS, name);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text) n.textContent = text;
+  wheel.appendChild(n);
+  return n;
+}
+const pt = (deg, r) => [r*Math.sin(deg*Math.PI/180), -r*Math.cos(deg*Math.PI/180)];
+el('circle', {r:198, fill:'var(--rim)'});
+SLICES.forEach((v,i) => {
+  const [x1,y1] = pt(i*30,186), [x2,y2] = pt((i+1)*30,186);
+  el('path', {d:`M0 0L${x1} ${y1}A186 186 0 0 1 ${x2} ${y2}Z`, fill:COLORS[v], stroke:'#fff', 'stroke-width':2});
+  const ink = v === 6 ? '#3a2600' : '#fff';
+  const common = {'text-anchor':'middle', fill:ink, 'font-weight':800, transform:`rotate(${i*30+15})`};
+  el('text', {...common, y:-140, 'font-size':34}, String(v));
+  el('text', {...common, y:-116, 'font-size':15}, '分钟');
+  if (v === 6) el('text', {...common, y:-92, 'font-size':18}, '★幸运');
+});
+for (let i=0;i<12;i++){ const [x,y] = pt(i*30,192); el('circle', {cx:x, cy:y, r:3.5, fill:'#fff'}); }
+
+const button = document.getElementById('spin');
+const result = document.getElementById('result');
+let angle = 0, spinning = false;
+
+function pickValue(){
+  return Math.random() < LUCKY_CHANCE ? 6 : 1 + Math.floor(Math.random()*5);
+}
+function spin(){
+  if (spinning) return;
+  spinning = true; button.disabled = true;
+  result.className = 'wait'; result.textContent = '转动中…';
+  const value = pickValue();
+  const index = SLICES.indexOf(value) + (Math.random() < .5 ? 0 : 6);
+  const stop = index*30 + 15 + (Math.random()-.5)*22;          // 停在该格内，避开分界线
+  const delta = 360*6 + (((-stop - angle) % 360) + 360) % 360;  // 至少转6圈
+  const from = angle, start = performance.now();
+  requestAnimationFrame(function frame(now){
+    const t = Math.min(Math.max((now - start)/DURATION, 0), 1);
+    angle = from + delta*(1 - Math.pow(1-t, 3));                // 越转越慢
+    wheel.setAttribute('transform', `rotate(${angle % 360})`);
+    if (t < 1) return requestAnimationFrame(frame);
+    spinning = false; button.disabled = false; button.textContent = '再转';
+    result.className = value === 6 ? 'lucky' : '';
+    result.textContent = value === 6 ? '🎉 幸运值！6 分钟' : value + ' 分钟';
+  });
+}
+button.addEventListener('click', spin);
+document.getElementById('svg').addEventListener('click', spin);
+</script>
+</body>
+</html>
