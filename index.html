@@ -33,7 +33,7 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 </div>
 <div id="result" class="wait" aria-live="polite">点击转盘开始</div>
 <script>
-const LUCKY_CHANCE = 0.03;   // 6分钟的出现概率，想调大调小改这里
+const ODDS = [15,15,20,20,20,10];   // 依次是1–6分钟的中奖率(%)，合计100，想调整改这里
 const DURATION = 5000;       // 旋转时长（毫秒）
 const SLICES = [1,2,3,4,5,6,1,2,3,4,5,6];
 const COLORS = {1:'#2f6fde',2:'#0f9d7a',3:'#e8663d',4:'#8a4fd0',5:'#d6437a',6:'#ffc21a'};
@@ -64,15 +64,32 @@ const result = document.getElementById('result');
 let angle = 0, spinning = false;
 
 function pickValue(){
-  return Math.random() < LUCKY_CHANCE ? 6 : 1 + Math.floor(Math.random()*5);
+  let r = Math.random()*100;
+  for (let i=0;i<6;i++){ r -= ODDS[i]; if (r < 0) return i+1; }
+  return 6;
+}
+// 抽中 6 分钟时的庆祝音乐（浏览器直接合成，不需要音频文件）
+let audio = null;
+function cheer(){
+  if (!audio) return;
+  const notes = [[523,0,.15],[659,.15,.15],[784,.3,.15],[1047,.45,.35],[784,.85,.15],[1047,1,.8],[1319,1,.8],[1568,1,.8]];
+  notes.forEach(([freq,delay,length]) => {
+    const osc = audio.createOscillator(), gain = audio.createGain(), t = audio.currentTime + delay;
+    osc.type = 'triangle'; osc.frequency.value = freq;
+    gain.gain.setValueAtTime(.22, t);
+    gain.gain.exponentialRampToValueAtTime(.001, t + length);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(t); osc.stop(t + length);
+  });
 }
 function spin(){
   if (spinning) return;
   spinning = true; button.disabled = true;
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {}   // 手机上要在点击时启用声音
   result.className = 'wait'; result.textContent = '转动中…';
   const value = pickValue();
   const index = SLICES.indexOf(value) + (Math.random() < .5 ? 0 : 6);
-  const stop = index*30 + 15 + (Math.random()-.5)*22;          // 停在该格内，避开分界线
+  const stop = index*30 + 15 + (Math.random()-.5)*12;          // 停在格子中间附近，离分界线至少9度
   const delta = 360*6 + (((-stop - angle) % 360) + 360) % 360;  // 至少转6圈
   const from = angle, start = performance.now();
   requestAnimationFrame(function frame(now){
@@ -83,6 +100,7 @@ function spin(){
     spinning = false; button.disabled = false; button.textContent = '再转';
     result.className = value === 6 ? 'lucky' : '';
     result.textContent = value === 6 ? '🎉 幸运值！6 分钟' : value + ' 分钟';
+    if (value === 6) cheer();
   });
 }
 button.addEventListener('click', spin);
